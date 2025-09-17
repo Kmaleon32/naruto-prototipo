@@ -1,0 +1,114 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Naruto-style Browser Prototype</title>
+  <style>
+    html,body{height:100%;margin:0;font-family:Inter,system-ui,Arial}
+    #gameWrap{display:flex;height:100vh;background:#0b1020;color:#fff}
+    #hud{width:260px;padding:16px;background:#0f1724;box-shadow:2px 0 0 rgba(255,255,255,0.03)}
+    #canvasWrap{flex:1;display:flex;align-items:center;justify-content:center}
+    canvas{background:linear-gradient(#081226,#0b1630);border-radius:6px}
+    .stat{margin-bottom:8px}
+    .bar{height:12px;background:#243040;border-radius:6px;overflow:hidden}
+    .bar > i{display:block;height:100%;background:linear-gradient(90deg,#ff6b6b,#ffb86b)}
+    button{display:inline-block;padding:8px 12px;border-radius:6px;background:#1f2937;color:#fff;border:0;cursor:pointer}
+    small{color:#9aa4b2}
+  </style>
+</head>
+<body>
+  <div id="gameWrap">
+    <div id="hud">
+      <h2>Sheriff-NP Prototype</h2>
+      <p><small>Protótipo de jogabilidade estilo "Naruto Players" — single-player / bot</small></p>
+      <div class="stat">
+        <div>Vida</div>
+        <div class="bar"><i id="hpBar" style="width:100%"></i></div>
+      </div>
+      <div class="stat">
+        <div>Chakra</div>
+        <div class="bar"><i id="chakraBar" style="width:100%"></i></div>
+      </div>
+      <div class="stat">
+        <div>Cooldowns</div>
+        <div id="skills">
+          <div>Skill Q: Rasengan <small id="cdQ">(ready)</small></div>
+          <div>Skill W: Subir <small id="cdW">(ready)</small></div>
+        </div>
+      </div>
+      <div style="margin-top:12px">
+        <div style="margin-bottom:8px">Controles</div>
+        <div><small>WASD - movimentar</small></div>
+        <div><small>Mouse - mirar</small></div>
+        <div><small>Click esquerdo - ataque</small></div>
+        <div><small>Q - skill 1 (rasengan)</small></div>
+        <div><small>E - skill 2 (dash)</small></div>
+      </div>
+      <div style="margin-top:12px">
+        <button id="spawnBot">Gerar bot</button>
+        <button id="reset">Reset</button>
+      </div>
+      <div style="margin-top:14px"><small>Obs: isso é um protótipo. Posso transformar em projeto com rede, animações e loja.</small></div>
+    </div>
+    <div id="canvasWrap">
+      <canvas id="game" width="900" height="600"></canvas>
+    </div>
+  </div>
+
+  <script>
+  const canvas = document.getElementById('game');
+  const ctx = canvas.getContext('2d');
+  const hud = {
+    hpBar: document.getElementById('hpBar'),
+    chakraBar: document.getElementById('chakraBar'),
+    cdQ: document.getElementById('cdQ'),
+    cdW: document.getElementById('cdW')
+  };
+  const player = {x: canvas.width/2,y: canvas.height/2,w: 28,h: 36,speed: 160,hp: 100,maxHp: 100,chakra: 100,maxChakra: 100,dir: 0,color: '#7dd3fc',atkCooldown: 0,skillQCd: 0,skillECd: 0};
+  const bullets = [];
+  const enemies = [];
+  const keys = {};
+  let mouse = {x:0,y:0,down:false};
+  function clamp(v,a,b){return Math.max(a,Math.min(b,v));}
+  window.addEventListener('keydown',e=>{keys[e.key.toLowerCase()]=true});
+  window.addEventListener('keyup',e=>{keys[e.key.toLowerCase()]=false});
+  canvas.addEventListener('mousemove',e=>{const rect=canvas.getBoundingClientRect();mouse.x=(e.clientX-rect.left)*(canvas.width/rect.width);mouse.y=(e.clientY-rect.top)*(canvas.height/rect.height);});
+  canvas.addEventListener('mousedown',()=>{mouse.down=true});
+  canvas.addEventListener('mouseup',()=>{mouse.down=false});
+  document.getElementById('spawnBot').addEventListener('click',()=>spawnEnemy());
+  document.getElementById('reset').addEventListener('click',resetGame);
+  function spawnBullet(x,y,tx,ty,owner='player',speed=380,damage=12){const ang=Math.atan2(ty-y,tx-x);bullets.push({x,y,dx:Math.cos(ang)*speed,dy:Math.sin(ang)*speed,owner,damage,r:6});}
+  function spawnEnemy(){const e = {x:Math.random()*canvas.width,y:Math.random()*canvas.height,w:32,h:40,hp:80,maxHp:80,speed:80,color:'#fca5a5',atk:12,aiTimer:0};enemies.push(e);}
+  function resetGame(){player.x = canvas.width/2; player.y = canvas.height/2; player.hp = player.maxHp; player.chakra = player.maxChakra; bullets.length=0; enemies.length=0;}
+  let last = performance.now();
+  function loop(now){const dt = Math.min(0.05,(now-last)/1000); last=now;update(dt);render();requestAnimationFrame(loop);}
+  function update(dt){
+    let vx=0,vy=0;if(keys['w']) vy -= 1;if(keys['s']) vy += 1;if(keys['a']) vx -= 1;if(keys['d']) vx += 1;const len = Math.hypot(vx,vy) || 1;
+    player.x += (vx/len)*player.speed*dt;player.y += (vy/len)*player.speed*dt;player.x = clamp(player.x, 20, canvas.width-20);player.y = clamp(player.y, 20, canvas.height-20);
+    player.dir = Math.atan2(mouse.y-player.y, mouse.x-player.x);
+    player.atkCooldown = Math.max(0, player.atkCooldown - dt);player.skillQCd = Math.max(0, player.skillQCd - dt);player.skillECd = Math.max(0, player.skillECd - dt);
+    if(mouse.down && player.atkCooldown<=0){spawnBullet(player.x + Math.cos(player.dir)*20, player.y + Math.sin(player.dir)*20, mouse.x, mouse.y, 'player', 520, 14);player.atkCooldown = 0.28;player.chakra = clamp(player.chakra - 2, 0, player.maxChakra);}
+    if(keys['q'] && player.skillQCd<=0 && player.chakra>=20){for(let a=-0.25;a<=0.25;a+=0.25){const ang = player.dir + a;bullets.push({x:player.x,y:player.y,dx:Math.cos(ang)*420,dy:Math.sin(ang)*420,owner:'player',damage:30,r:10});}player.chakra-=20;player.skillQCd=6;}
+    if(keys['e'] && player.skillECd<=0 && player.chakra>=15){const dash = 120;player.x += Math.cos(player.dir)*dash;player.y += Math.sin(player.dir)*dash;player.chakra-=15;player.skillECd = 4;}
+    player.chakra = clamp(player.chakra + 12*dt, 0, player.maxChakra);
+    for(let i=bullets.length-1;i>=0;i--){const b=bullets[i];b.x += b.dx*dt; b.y += b.dy*dt;if(b.x<-20||b.x>canvas.width+20||b.y<-20||b.y>canvas.height+20){bullets.splice(i,1);continue}
+      if(b.owner==='player'){for(let j=enemies.length-1;j>=0;j--){const e=enemies[j];if(Math.hypot(b.x-e.x,b.y-e.y) < e.w/1.6 + b.r){e.hp -= b.damage;bullets.splice(i,1);if(e.hp<=0) enemies.splice(j,1);break;}}}
+      if(b.owner==='enemy'){if(Math.hypot(b.x-player.x,b.y-player.y) < player.w/1.6 + b.r){player.hp -= b.damage;bullets.splice(i,1);}}}
+    enemies.forEach(e=>{e.aiTimer += dt;const angle = Math.atan2(player.y - e.y, player.x - e.x);e.x += Math.cos(angle)*e.speed*dt;e.y += Math.sin(angle)*e.speed*dt;if(e.aiTimer > 1.2){const ang = Math.atan2(player.y - e.y, player.x - e.x);bullets.push({x:e.x,y:e.y,dx:Math.cos(ang)*280,dy:Math.sin(ang)*280,owner:'enemy',damage:e.atk,r:6});e.aiTimer = 0;}});
+    player.hp = clamp(player.hp,0,player.maxHp);
+    hud.hpBar.style.width = (player.hp/player.maxHp*100) + '%';hud.chakraBar.style.width = (player.chakra/player.maxChakra*100) + '%';hud.cdQ.textContent = player.skillQCd>0 ? `(${player.skillQCd.toFixed(1)}s)` : '(ready)';hud.cdW.textContent = player.skillECd>0 ? `(${player.skillECd.toFixed(1)}s)` : '(ready)';
+  }
+  function render(){
+    ctx.clearRect(0,0,canvas.width,canvas.height);
+    const gridSize = 64;ctx.save();ctx.globalAlpha = 0.06;ctx.strokeStyle = '#ffffff';for(let x=0;x<canvas.width;x+=gridSize){ctx.beginPath();ctx.moveTo(x,0);ctx.lineTo(x,canvas.height);ctx.stroke();}for(let y=0;y<canvas.height;y+=gridSize){ctx.beginPath();ctx.moveTo(0,y);ctx.lineTo(canvas.width,y);ctx.stroke();}ctx.restore();
+    ctx.save();ctx.translate(player.x,player.y);ctx.rotate(player.dir);ctx.fillStyle = player.color;ctx.fillRect(-player.w/2,-player.h/2,player.w,player.h);ctx.fillStyle = '#081226';ctx.fillRect(6,-player.h/4,8,8);ctx.restore();
+    enemies.forEach(e=>{ctx.save();ctx.translate(e.x,e.y);ctx.fillStyle = e.color;ctx.fillRect(-e.w/2,-e.h/2,e.w,e.h);ctx.fillStyle = 'rgba(0,0,0,0.6)';ctx.fillRect(-e.w/2, -e.h/2 - 8, e.w, 5);ctx.fillStyle = '#f87171';ctx.fillRect(-e.w/2, -e.h/2 - 8, e.w*(e.hp/e.maxHp),5);ctx.restore();});
+    bullets.forEach(b=>{ctx.beginPath();ctx.arc(b.x,b.y,b.r,0,Math.PI*2);ctx.fillStyle = b.owner==='player' ? '#ffd166' : '#ff6b6b';ctx.fill();});
+    ctx.beginPath();ctx.arc(mouse.x, mouse.y, 6, 0, Math.PI*2);ctx.strokeStyle = 'rgba(255,255,255,0.6)'; ctx.stroke();
+  }
+  for(let i=0;i<3;i++) spawnEnemy();
+  requestAnimationFrame(loop);
+  </script>
+</body>
+</html>
